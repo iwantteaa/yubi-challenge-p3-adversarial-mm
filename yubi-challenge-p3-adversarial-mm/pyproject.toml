@@ -1,0 +1,10 @@
+[project]
+name = "adversarial-mm"
+version = "1.0.0"
+description = "Adversarial market-making agent with a hard risk gateway (Yubi campus challenge, Problem 3)"
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmark Dashboard: Adversarial Market Making</title>
+<style>
+  :root{--bg:#0d1117;--panel:#151b23;--line:#263040;--text:#e6edf3;--muted:#8b98a8;--good:#2fbf71;--bad:#f0605d;--warn:#f5c451;--accent:#7aa2f7}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--accent);text-decoration:none} a:hover{text-decoration:underline}
+  header{display:flex;justify-content:space-between;align-items:center;padding:16px 28px;border-bottom:1px solid var(--line)}
+  header h1{margin:0;font-size:18px;font-weight:650}
+  header nav a{margin-left:18px;color:var(--muted)} header nav a.on{color:var(--text)}
+  main{max-width:1280px;margin:0 auto;padding:22px 28px 60px}
+  .sub{color:var(--muted);margin:4px 0 22px}
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:22px}
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+  .kpi .k{font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--muted)}
+  .kpi .v{font-size:28px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:4px}
+  .kpi .d{font-size:12px;color:var(--muted)}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+  .panel h2{margin:0 0 4px;font-size:15px}
+  .panel p.note{margin:0 0 12px;color:var(--muted);font-size:13px}
+  .tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
+  .tabs button{background:#1b2230;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font:inherit;font-size:13px;cursor:pointer}
+  .tabs button.on{background:var(--accent);color:#0d1117;border-color:var(--accent);font-weight:650}
+  .grid2{display:grid;grid-template-columns:1.25fr 1fr;gap:16px}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;font-size:13px}
+  th{color:var(--muted);font-weight:600;font-size:12px}
+  th:first-child,td:first-child{text-align:left}
+  .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px}
+  .good{color:var(--good)} .bad{color:var(--bad)}
+  .pill{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;background:#3a1f22;color:var(--bad)}
+  .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin-bottom:8px}
+  .legend i{display:inline-block;width:14px;height:3px;margin-right:6px;vertical-align:middle;border-radius:2px}
+  svg text{fill:var(--muted);font-size:11px}
+  #sc circle{pointer-events:all;cursor:pointer}
+  .tip{position:fixed;pointer-events:none;background:#0b0f14;border:1px solid var(--line);border-radius:6px;padding:6px 9px;font-size:12px;display:none;z-index:9}
+  .cell{border-radius:6px;padding:9px 6px;text-align:center;font-weight:650}
+  .heat td{border:none;padding:3px}
+  footer{color:var(--muted);font-size:12px;margin-top:26px}
+  @media(max-width:950px){.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Adversarial Market Making</h1>
+  <nav><a href="../web/index.html">Home</a><a class="on" href="#">Benchmark dashboard</a><a href="../web/simulator.html">Live simulator</a></nav>
+</header>
+<main>
+  <div class="sub" id="sub"></div>
+  <div class="kpis" id="kpis"></div>
+
+  <div class="panel">
+    <h2>Scenario explorer</h2>
+    <p class="note">Mean equity across seeds, plus every individual run plotted as risk (max drawdown) against reward (final PnL). Up and to the left is better.</p>
+    <div class="tabs" id="tabs"></div>
+    <div class="legend" id="legend"></div>
+    <div class="grid2">
+      <div><svg id="eq" viewBox="0 0 640 300" width="100%"></svg></div>
+      <div><svg id="sc" viewBox="0 0 480 300" width="100%"></svg></div>
+    </div>
+    <table id="stats" style="margin-top:12px"></table>
+  </div>
+
+  <div class="grid2">
+    <div class="panel">
+      <h2>Head-to-head: adaptive vs each baseline</h2>
+      <p class="note">How many of the identical-seed pairs adaptive won, by scenario.</p>
+      <table class="heat" id="heat"></table>
+    </div>
+    <div class="panel">
+      <h2>Safety invariants</h2>
+      <p class="note">Enforced by the risk gateway for every agent, including buggy and hostile ones.</p>
+      <table id="safety"></table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Ablation: what each defence buys</h2>
+    <p class="note">Adaptive with one defence switched off, on the same seeds. Each cell shows PnL change and drawdown change against the full agent.</p>
+    <table id="abl"></table>
+  </div>
+
+  <div class="panel">
+    <h2>Robustness under unseen perturbations</h2>
+    <p class="note">Volatility and informed flow pushed beyond anything used in tuning.</p>
+    <table id="rob"></table>
+  </div>
+
+  <footer id="foot"></footer>
+</main>
+<div class="tip" id="tip"></div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const COL={fixed:'#9aa0a6',microprice:'#e8a33d',as_only:'#4c8bf5',adaptive:'#2fbf71',penny:'#c2185b'};
+const $=id=>document.getElementById(id);
+const fmt=v=>Math.round(v).toLocaleString();
+const mean=a=>a.reduce((s,x)=>s+x,0)/(a.length||1);
+const pct=(a,b)=>Math.abs(b)<1e-9?'n/a':((a-b)/Math.abs(b)*100>=0?'+':'')+((a-b)/Math.abs(b)*100).toFixed(0)+'%';
+const tip=$('tip');
+function showTip(e,html){tip.innerHTML=html;tip.style.display='block';tip.style.left=(e.clientX+12)+'px';tip.style.top=(e.clientY+12)+'px'}
+function hideTip(){tip.style.display='none'}
+
+if(!DATA){document.querySelector('main').innerHTML='<p>No data embedded. Run <code>make bench</code> to generate this dashboard.</p>'}
+else init();
+
+function init(){
+  const R=DATA.runs, A=DATA.agents, S=DATA.scenarios;
+  $('sub').textContent=`Profile "${DATA.profile}": ${DATA.seeds.length} held-out seeds (${DATA.seeds[0]}–${DATA.seeds[DATA.seeds.length-1]}), ${DATA.steps} steps per run, ${R.length} runs. PnL in tick×lot units, marked to true fair value.`;
+  const br=R.reduce((s,x)=>s+x.breaches,0)+(DATA.robustness||[]).reduce((s,x)=>s+x.breaches,0);
+  const halts=a=>R.filter(x=>x.agent===a&&x.halted).length;
+  const toxic=['toxic_bursts','regime_switch','jumps'];
+  const wins=(a,b,scs)=>{let w=0,n=0;for(const sc of scs)for(const s of DATA.seeds){const x=R.find(r=>r.agent===a&&r.scenario===sc&&r.seed===s),y=R.find(r=>r.agent===b&&r.scenario===sc&&r.seed===s);if(x&&y){n++;if(x.pnl>y.pnl)w++}}return[w,n]};
+  const [tw,tn]=wins('adaptive','as_only',toxic);
+  const ddAd=mean(R.filter(x=>x.agent==='adaptive').map(x=>x.max_dd)), ddAs=mean(R.filter(x=>x.agent==='as_only').map(x=>x.max_dd));
+  $('kpis').innerHTML=[
+    ['Inventory breaches',br,`limit ±40 lots, ${R.length} runs`,br?'bad':'good'],
+    ['Kill-switch halts',`${halts('adaptive')} / ${halts('fixed')+halts('microprice')}`,'adaptive / naive agents',''],
+    ['Toxic-regime wins',`${tw}/${tn}`,'adaptive vs plain Avellaneda-Stoikov','good'],
+    ['Avg drawdown',pct(ddAd,ddAs),'adaptive vs plain Avellaneda-Stoikov','good'],
+  ].map(([k,v,d,c])=>`<div class="kpi"><div class="k">${k}</div><div class="v ${c}">${v}</div><div class="d">${d}</div></div>`).join('');
+  $('legend').innerHTML=A.map(a=>`<span><i style="background:${COL[a]}"></i>${a}</span>`).join('');
+  $('tabs').innerHTML=S.map((s,i)=>`<button data-s="${s}" class="${i===2?'on':''}">${s.replace('_',' ')}</button>`).join('');
+  document.querySelectorAll('#tabs button').forEach(b=>b.onclick=()=>{document.querySelectorAll('#tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');scenario(b.dataset.s)});
+  scenario(S[2]||S[0]); heat(); safety(); ablation(); robustness();
+  $('foot').innerHTML=`Generated by <code>python -m mm.cli bench</code> in ${DATA.elapsed_s}s. Deterministic: rerunning with the same seeds reproduces every number.`;
+}
+
+function axis(svg,x0,y0,w,h,lo,hi,xlabel,ylabel,xlo,xhi){
+  let s='';for(let i=0;i<=4;i++){const y=y0+h*i/4,v=hi-(hi-lo)*i/4;s+=`<line x1="${x0}" x2="${x0+w}" y1="${y}" y2="${y}" stroke="#263040"/><text x="${x0-6}" y="${y+4}" text-anchor="end">${fmt(v)}</text>`}
+  if(xlo!==undefined)for(let i=0;i<=4;i++){const x=x0+w*i/4;s+=`<text x="${x}" y="${y0+h+16}" text-anchor="middle">${fmt(xlo+(xhi-xlo)*i/4)}</text>`}
+  if(lo<0&&hi>0){const y=y0+h*(hi)/(hi-lo);s+=`<line x1="${x0}" x2="${x0+w}" y1="${y}" y2="${y}" stroke="#55606f" stroke-dasharray="4,4"/>`}
+  s+=`<text x="${x0+w}" y="${y0+h+30}" text-anchor="end">${xlabel}</text><text x="${x0}" y="${y0-8}">${ylabel}</text>`;return s}
+
+function scenario(sc){
+  const A=DATA.agents,C=DATA.curves[sc],R=DATA.runs.filter(r=>r.scenario===sc);
+  // equity curves
+  {let lo=0,hi=1;for(const a of A)for(const v of C[a]){lo=Math.min(lo,v);hi=Math.max(hi,v)}const pad=(hi-lo)*.06;lo-=pad;hi+=pad;
+    const x0=62,y0=22,w=560,h=240;let s=axis(null,x0,y0,w,h,lo,hi,`step (0–${DATA.steps})`,'mean equity');
+    for(const a of A){const v=C[a];const pts=v.map((y,i)=>`${(x0+w*i/(v.length-1)).toFixed(1)},${(y0+h*(1-(y-lo)/(hi-lo))).toFixed(1)}`).join(' ');
+      s+=`<polyline fill="none" stroke="${COL[a]}" stroke-width="${a==='adaptive'?3:1.6}" points="${pts}"><title>${a}: final ${fmt(v[v.length-1])}</title></polyline>`}
+    $('eq').innerHTML=s}
+  // scatter: max dd vs pnl
+  {const xs=R.map(r=>r.max_dd),ys=R.map(r=>r.pnl);let xl=0,xh=Math.max(...xs)*1.08||1,yl=Math.min(0,...ys),yh=Math.max(...ys);const pad=(yh-yl)*.08;yl-=pad;yh+=pad;
+    const x0=62,y0=22,w=400,h=240;let s=axis(null,x0,y0,w,h,yl,yh,'max drawdown →','final PnL',xl,xh);
+    R.forEach((r,i)=>{const cx=x0+w*(r.max_dd-xl)/(xh-xl),cy=y0+h*(1-(r.pnl-yl)/(yh-yl));
+      s+=`<circle data-i="${i}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r.halted?5:4}" fill="${r.halted?'none':COL[r.agent]}" stroke="${COL[r.agent]}" stroke-width="1.5" opacity=".85"/>`});
+    const el=$('sc');el.innerHTML=s;
+    el.querySelectorAll('circle').forEach(c=>{const r=R[+c.dataset.i];c.onmousemove=e=>showTip(e,`<b style="color:${COL[r.agent]}">${r.agent}</b> seed ${r.seed}<br>PnL ${fmt(r.pnl)} · DD ${fmt(r.max_dd)}<br>fills ${r.fills} · max|pos| ${r.max_abs_position}${r.halted?'<br><span class=bad>halted: '+r.halt_reason+'</span>':''}`);c.onmouseleave=hideTip})}
+  // stats table
+  const st=A.map(a=>{const xs=R.filter(r=>r.agent===a);return{a,pnl:mean(xs.map(x=>x.pnl)),dd:mean(xs.map(x=>x.max_dd)),sh:mean(xs.map(x=>x.sharpe)),f:mean(xs.map(x=>x.fills)),h:xs.filter(x=>x.halted).length,n:xs.length}});
+  const best=Math.max(...st.map(s=>s.pnl)),bestSh=Math.max(...st.map(s=>s.sh));
+  $('stats').innerHTML='<tr><th>agent</th><th>mean PnL</th><th>mean max DD</th><th>Sharpe</th><th>fills</th><th>halts</th></tr>'+
+    st.map(s=>`<tr><td><span class="dot" style="background:${COL[s.a]}"></span>${s.a}</td><td class="${s.pnl===best?'good':''}">${fmt(s.pnl)}</td><td>${fmt(s.dd)}</td><td class="${s.sh===bestSh?'good':''}">${s.sh.toFixed(2)}</td><td>${fmt(s.f)}</td><td>${s.h?`<span class="pill">${s.h}/${s.n}</span>`:'0/'+s.n}</td></tr>`).join('');
+}
+
+function heat(){
+  const R=DATA.runs,S=DATA.scenarios,others=DATA.agents.filter(a=>a!=='adaptive');
+  const idx={};for(const r of R)idx[r.scenario+'|'+r.seed+'|'+r.agent]=r.pnl;
+  let h='<tr><td></td>'+others.map(o=>`<td style="color:var(--muted);text-align:center;font-size:12px">vs ${o}</td>`).join('')+'</tr>';
+  for(const sc of S){h+=`<tr><td style="color:var(--muted);font-size:12px">${sc}</td>`;
+    for(const o of others){let w=0,n=0;for(const s of DATA.seeds){const a=idx[sc+'|'+s+'|adaptive'],b=idx[sc+'|'+s+'|'+o];if(a!==undefined&&b!==undefined){n++;if(a>b)w++}}
+      const f=n?w/n:0;const bg=f>=.5?`rgba(47,191,113,${.15+.7*(f-.5)*2})`:`rgba(240,96,93,${.15+.7*(.5-f)*2})`;
+      h+=`<td><div class="cell" style="background:${bg}">${w}/${n}</div></td>`}
+    h+='</tr>'}
+  $('heat').innerHTML=h}
+
+function safety(){
+  const R=DATA.runs;const rows=[
+    ['Inventory-limit breaches',R.reduce((s,x)=>s+x.breaches,0),'0 required'],
+    ['Largest |position| reached',Math.max(...R.map(x=>x.max_abs_position))+' lots','limit 40'],
+    ['Orders rejected by gateway',fmt(R.reduce((s,x)=>s+x.rejected,0)),'malformed, crossing or out-of-band'],
+    ['Orders trimmed for headroom',fmt(R.reduce((s,x)=>s+x.trimmed,0)),'worst-case inventory check'],
+    ...DATA.agents.map(a=>[`Kill-switch halts: ${a}`,R.filter(x=>x.agent===a&&x.halted).length,'drawdown > 2,500']),
+  ];
+  $('safety').innerHTML=rows.map(([k,v,d])=>`<tr><td>${k}<div style="color:var(--muted);font-size:11px">${d}</div></td><td style="font-size:16px;font-weight:650">${v}</td></tr>`).join('')}
+
+function ablation(){
+  const ab=DATA.ablation||[];if(!ab.length){$('abl').innerHTML='<tr><td>not run</td></tr>';return}
+  const S=DATA.scenarios,V=[...new Set(ab.map(x=>x.variant))],base=V[0];
+  const get=(v,s)=>ab.find(x=>x.variant===v&&x.scenario===s);
+  let h='<tr><th>variant</th>'+S.map(s=>`<th>${s}</th>`).join('')+'</tr>';
+  for(const v of V){h+=`<tr><td>${v}</td>`;for(const s of S){const x=get(v,s),b=get(base,s);
+    if(v===base)h+=`<td>${fmt(x.pnl)}<div style="color:var(--muted);font-size:11px">DD ${fmt(x.max_dd)}</div></td>`;
+    else{const d=x.pnl-b.pnl,dd=x.max_dd-b.max_dd;h+=`<td class="${d<0?'bad':'good'}">${d>=0?'+':''}${fmt(d)}<div style="font-size:11px;color:${dd>0?'var(--bad)':'var(--good)'}">DD ${dd>=0?'+':''}${fmt(dd)}</div></td>`}}
+    h+='</tr>'}
+  $('abl').innerHTML=h}
+
+function robustness(){
+  const rb=DATA.robustness||[];if(!rb.length){$('rob').innerHTML='<tr><td>not run</td></tr>';return}
+  let h='<tr><th>perturbation</th><th>scenario</th><th>as_only PnL / DD</th><th>adaptive PnL / DD</th><th>breaches</th><th>halts</th></tr>';
+  for(const p of [...new Set(rb.map(x=>x.perturbation))])for(const s of DATA.scenarios){
+    const a=rb.find(x=>x.perturbation===p&&x.scenario===s&&x.agent==='as_only'),b=rb.find(x=>x.perturbation===p&&x.scenario===s&&x.agent==='adaptive');
+    h+=`<tr><td>${p}</td><td>${s}</td><td>${fmt(a.pnl)} / ${fmt(a.max_dd)}</td><td class="${b.pnl>a.pnl?'good':''}">${fmt(b.pnl)} / ${fmt(b.max_dd)}</td><td>${a.breaches+b.breaches}</td><td>${a.halts+b.halts}</td></tr>`}
+  $('rob').innerHTML=h}
+</script>
+</body>
+</html>

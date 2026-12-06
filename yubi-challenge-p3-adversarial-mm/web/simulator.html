@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adversarial Market-Making Simulator</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#151b23; --line:#263040; --text:#e6edf3; --muted:#8b98a8;
+    --bid:#2fbf71; --ask:#f0605d; --fair:#f5c451; --mid:#7aa2f7; --me:#c792ea;
+    --fixed:#9aa0a6; --micro:#e8a33d; --as:#4c8bf5; --adaptive:#2fbf71;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:13px/1.4 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{display:flex;align-items:baseline;gap:16px;padding:14px 20px;border-bottom:1px solid var(--line)}
+  header h1{font-size:16px;margin:0;font-weight:650;letter-spacing:.2px}
+  header span{color:var(--muted)}
+  .wrap{display:grid;grid-template-columns:270px 1fr 250px;gap:12px;padding:12px}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px}
+  .panel h2{font-size:11px;text-transform:uppercase;letter-spacing:1px;color:var(--muted);margin:0 0 10px;font-weight:600}
+  label{display:block;color:var(--muted);font-size:12px;margin:10px 0 4px}
+  select,input[type=number]{width:100%;background:#0d1117;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 8px;font:inherit}
+  input[type=range]{width:100%;accent-color:var(--mid)}
+  .val{float:right;color:var(--text);font-variant-numeric:tabular-nums}
+  .btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
+  button{background:#1f2937;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:7px 8px;font:inherit;cursor:pointer}
+  button:hover{border-color:var(--mid)}
+  button.primary{background:var(--mid);color:#0d1117;border-color:var(--mid);font-weight:650}
+  button.warn{border-color:#6b3a3a}
+  .check{display:flex;align-items:center;gap:8px;margin-top:10px;color:var(--text)}
+  .center{display:flex;flex-direction:column;gap:12px;min-width:0}
+  canvas{width:100%;display:block}
+  .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:8px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+  .stat .k{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.8px}
+  .stat .v{font-size:20px;font-weight:650;font-variant-numeric:tabular-nums;margin-top:2px}
+  .pos{color:var(--bid)} .neg{color:var(--ask)}
+  table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+  td{padding:2px 4px;font-size:12px}
+  td.px{text-align:center;color:var(--muted)}
+  td.q{position:relative}
+  .bar{position:absolute;top:2px;bottom:2px;opacity:.22;border-radius:2px}
+  tr.me td{color:var(--me);font-weight:650}
+  tr.spoof td{color:#ff9e64}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12px;margin:2px 0 6px}
+  .legend i{display:inline-block;width:12px;height:3px;margin-right:5px;vertical-align:middle}
+  #log{height:190px;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:var(--muted)}
+  #log div{padding:1px 0;border-bottom:1px solid #1b2230}
+  #log .bad{color:var(--ask)} #log .ok{color:var(--bid)} #log .hot{color:#ff9e64}
+  .race td{padding:4px}
+  .badge{display:inline-block;padding:1px 6px;border-radius:10px;font-size:11px;background:#3a1f22;color:var(--ask)}
+  .hint{color:var(--muted);font-size:12px;margin-top:10px}
+  @media (max-width:1100px){.wrap{grid-template-columns:1fr}.stats{grid-template-columns:repeat(3,1fr)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Adversarial Market-Making Simulator</h1>
+  <span>Same seed, four agents, four identical markets. Watch who survives the adversaries.</span>
+  <nav style="margin-left:auto"><a href="index.html" style="color:#8b98a8;margin-left:16px;text-decoration:none">Home</a><a href="../results/dashboard.html" style="color:#8b98a8;margin-left:16px;text-decoration:none">Dashboard</a></nav>
+</header>
+
+<div class="wrap">
+  <!-- controls -->
+  <div class="panel">
+    <h2>Scenario</h2>
+    <select id="scenario">
+      <option value="calm">Calm</option>
+      <option value="informed">Informed flow</option>
+      <option value="toxic_bursts" selected>Toxic bursts</option>
+      <option value="jumps">Jumps + sniper</option>
+      <option value="regime_switch">Regime switch</option>
+      <option value="spoofer">Spoofer</option>
+    </select>
+    <label>Focus agent (book, quotes, inventory)</label>
+    <select id="focus">
+      <option value="adaptive" selected>adaptive</option>
+      <option value="as_only">as_only (plain Avellaneda-Stoikov)</option>
+      <option value="microprice">microprice (trusts depth)</option>
+      <option value="fixed">fixed spread</option>
+    </select>
+    <label>Seed</label>
+    <input id="seed" type="number" value="1001">
+    <label>Speed <span class="val" id="speedv">20</span></label>
+    <input id="speed" type="range" min="1" max="120" value="20">
+
+    <h2 style="margin-top:18px">Stress it live</h2>
+    <label>Volatility × <span class="val" id="volv">1.0</span></label>
+    <input id="vol" type="range" min="0.5" max="3" step="0.1" value="1">
+    <label>Informed flow × <span class="val" id="infv">1.0</span></label>
+    <input id="inf" type="range" min="0" max="4" step="0.1" value="1">
+    <label class="check"><input id="spoof" type="checkbox"> Spoofer active</label>
+    <div class="btns">
+      <button id="burstUp" class="warn">Burst ▲</button>
+      <button id="burstDn" class="warn">Burst ▼</button>
+      <button id="jumpUp" class="warn">Jump +10</button>
+      <button id="jumpDn" class="warn">Jump −10</button>
+    </div>
+
+    <div class="btns" style="margin-top:16px">
+      <button id="play" class="primary">▶ Play</button>
+      <button id="reset">↺ Reset</button>
+    </div>
+    <p class="hint">Steps run until 3,000. Stress controls apply to all four markets at once, so the comparison stays fair.
+      Position limit 40 lots, drawdown kill-switch 2,500.</p>
+  </div>
+
+  <!-- charts -->
+  <div class="center">
+    <div class="stats">
+      <div class="stat"><div class="k">Step</div><div class="v" id="sStep">0</div></div>
+      <div class="stat"><div class="k">PnL</div><div class="v" id="sPnl">0</div></div>
+      <div class="stat"><div class="k">Position</div><div class="v" id="sPos">0</div></div>
+      <div class="stat"><div class="k">Max DD</div><div class="v" id="sDD">0</div></div>
+      <div class="stat"><div class="k">Fills</div><div class="v" id="sFills">0</div></div>
+      <div class="stat"><div class="k">Breaches</div><div class="v pos" id="sBr">0</div></div>
+    </div>
+    <div class="panel">
+      <h2>Price: true fair value vs what the focus agent quotes</h2>
+      <div class="legend"><span><i style="background:var(--fair)"></i>true fair value (hidden from agents)</span>
+        <span><i style="background:var(--mid)"></i>market mid</span><span><i style="background:var(--bid)"></i>agent bid</span>
+        <span><i style="background:var(--ask)"></i>agent ask</span></div>
+      <canvas id="cPrice" height="230"></canvas>
+    </div>
+    <div class="panel">
+      <h2>PnL: all four agents, identical markets</h2>
+      <div class="legend"><span><i style="background:var(--adaptive)"></i>adaptive</span><span><i style="background:var(--as)"></i>as_only</span>
+        <span><i style="background:var(--micro)"></i>microprice</span><span><i style="background:var(--fixed)"></i>fixed</span></div>
+      <canvas id="cPnl" height="190"></canvas>
+    </div>
+    <div class="panel">
+      <h2>Focus agent inventory (limit ±40, enforced by the risk gateway)</h2>
+      <canvas id="cInv" height="120"></canvas>
+    </div>
+  </div>
+
+  <!-- book + race + log -->
+  <div class="center">
+    <div class="panel">
+      <h2>Order book (focus market)</h2>
+      <table id="book"></table>
+    </div>
+    <div class="panel">
+      <h2>Leaderboard</h2>
+      <table class="race" id="race"></table>
+    </div>
+    <div class="panel">
+      <h2>Event log</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script id="core">
+// ======================================================================
+// Simulation core: a JavaScript port of src/mm (book, scenario, risk, agents).
+// Pure functions only, no DOM, so it can be tested headlessly with node.
+// ======================================================================
+const BUY = 1, SELL = -1;
+
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;}}
+class RNG{
+  constructor(seed){this.r=mulberry32(seed>>>0);this.spare=null}
+  random(){return this.r()}
+  gauss(){if(this.spare!==null){const s=this.spare;this.spare=null;return s}
+    let u=0,v=0;while(u===0)u=this.r();v=this.r();const m=Math.sqrt(-2*Math.log(u));this.spare=m*Math.sin(2*Math.PI*v);return m*Math.cos(2*Math.PI*v)}
+  randint(a,b){return a+Math.floor(this.r()*(b-a+1))}
+}
+
+class Book{
+  constructor(){this.lv={1:new Map(),[-1]:new Map()};this.px={1:[],[-1]:[]};this.orders=new Map();this.nid=1}
+  best(s){const p=this.px[s];if(!p.length)return null;return s===BUY?p[p.length-1]:p[0]}
+  mid(){const b=this.best(BUY),a=this.best(SELL);return(b===null||a===null)?null:(a+b)/2}
+  _ins(s,p){const arr=this.px[s];let lo=0,hi=arr.length;while(lo<hi){const m=(lo+hi)>>1;if(arr[m]<p)lo=m+1;else hi=m}arr.splice(lo,0,p)}
+  _drop(s,p){this.lv[s].delete(p);const arr=this.px[s];const i=arr.indexOf(p);if(i>=0)arr.splice(i,1)}
+  _rest(o){let q=this.lv[o.side].get(o.price);if(!q){q=[];this.lv[o.side].set(o.price,q);this._ins(o.side,o.price)}q.push(o);this.orders.set(o.id,o)}
+  _match(owner,side,qty,lim){const fills=[];const opp=-side;
+    while(qty>0){const p=this.best(opp);if(p===null)break;if(lim!==null&&(side===BUY?p>lim:p<lim))break;
+      const q=this.lv[opp].get(p);
+      while(qty>0&&q.length){const o=q[0];if(o.owner===owner){q.shift();this.orders.delete(o.id);continue}
+        const t=Math.min(qty,o.qty);o.qty-=t;qty-=t;fills.push({maker:o.owner,taker:owner,price:p,qty:t,side});
+        if(o.qty===0){q.shift();this.orders.delete(o.id)}}
+      if(!q.length)this._drop(opp,p)}
+    return[fills,qty]}
+  limit(owner,side,price,qty){const[f,rem]=this._match(owner,side,qty,price);let id=null;
+    if(rem>0){id=this.nid++;this._rest({id,owner,side,price,qty:rem})}return[id,f]}
+  market(owner,side,qty){return qty>0?this._match(owner,side,qty,null)[0]:[]}
+  cancel(id){const o=this.orders.get(id);if(!o)return false;this.orders.delete(id);const q=this.lv[o.side].get(o.price);
+    q.splice(q.indexOf(o),1);if(!q.length)this._drop(o.side,o.price);return true}
+  depth(s,n){const arr=this.px[s];const out=[];const it=s===BUY?[...arr].reverse():arr;
+    for(const p of it){out.push([p,this.lv[s].get(p).reduce((a,o)=>a+o.qty,0)]);if(out.length>=n)break}return out}
+  levelOwners(s,p){const q=this.lv[s].get(p);return q?q.map(o=>o.owner):[]}
+  wouldCross(s,p){const o=this.best(-s);return o!==null&&(s===BUY?p>=o:p<=o)}
+}
+
+const SCENARIOS={
+  calm:{},
+  informed:{sigma:1.0,informed_rate:0.7,informed_edge:0.0,informed_qty:5},
+  toxic_bursts:{burst_prob:0.012},
+  jumps:{jump_prob:0.03,jump_size:10,sniper:true,sniper_edge:1.0},
+  regime_switch:{regime_period:250},
+  spoofer:{spoofer:true},
+};
+const SC_DEFAULT={sigma:0.6,noise_trials:2,noise_prob:0.35,noise_max_qty:3,informed_rate:0.15,informed_edge:1.0,informed_qty:3,
+  sniper:false,sniper_edge:2.0,sniper_qty:10,jump_prob:0,jump_size:8,burst_prob:0,burst_len:40,burst_drift:0.7,burst_rate:0.8,burst_qty:3,
+  spoofer:false,spoof_size:300,spoof_qty:6,regime_period:0,lp_alpha:0.3,lp_half:3,lp_levels:3,lp_size:30};
+function scenario(name){return Object.assign({name},SC_DEFAULT,SCENARIOS[name])}
+
+const LIMITS={max_position:40,max_order_qty:20,max_orders:10,band:50,max_dd:2500,clip:5,max_err:5};
+
+// ---------------- agents (same logic as src/mm/agents) ----------------
+function imbalance(o,n=3){let b=0,a=0;for(const[,q]of o.bids.slice(0,n))b+=q;for(const[,q]of o.asks.slice(0,n))a+=q;return a+b?(b-a)/(b+a):0}
+class Fixed{constructor(){this.name='fixed'}on_step(o){if(o.mid===null)return[];return[[BUY,Math.floor(o.mid-2),5],[SELL,Math.ceil(o.mid+2),5]]}}
+class Micro{constructor(){this.name='microprice'}on_step(o){if(o.mid===null)return[];const f=o.mid+5*imbalance(o)-0.1*o.position;
+  return[[BUY,Math.floor(f-2),5],[SELL,Math.ceil(f+2),5]]}}
+class AS{constructor(){this.name='as_only';this.g=0.01;this.k=1.5;this.tau=50;this.minh=2;this.last=null;this.s2=1}
+  vol(m){if(this.last!==null){const d=m-this.last;this.s2=0.97*this.s2+0.03*d*d}this.last=m;this.s2=Math.max(this.s2,0.05)}
+  on_step(o){if(o.mid===null)return[];this.vol(o.mid);const r=o.mid-o.position*this.g*this.s2*this.tau;
+    const h=Math.max(this.minh,this.g*this.s2*this.tau/2+Math.log(1+this.g/this.k)/this.g);return[[BUY,Math.floor(r-h),5],[SELL,Math.ceil(r+h),5]]}}
+class EwReg{constructor(l){this.l=l;this.n=0;this.mx=this.my=this.sxx=this.syy=this.sxy=0}
+  update(x,y){const a=1-this.l;this.n++;this.mx+=a*(x-this.mx);this.my+=a*(y-this.my);const dx=x-this.mx,dy=y-this.my;
+    this.sxx=this.l*this.sxx+a*dx*dx;this.syy=this.l*this.syy+a*dy*dy;this.sxy=this.l*this.sxy+a*dx*dy}
+  get beta(){return this.sxx>1e-12?this.sxy/this.sxx:0}
+  get corr(){const d=Math.sqrt(this.sxx*this.syy);return d>1e-12?this.sxy/d:0}}
+class Adaptive{
+  constructor(){this.name='adaptive';this.g=0.01;this.k=1.5;this.tau=50;this.minh=2;this.h=5;this.pull=0.6;this.decay=0.98;this.warm=150;
+    this.last=null;this.s2=1;this.hist=[];this.ri=new EwReg(0.995);this.rm=new EwReg(0.995);this.rf=new EwReg(0.995);
+    this.pending=[];this.tox=0;this.flow=0;this.vflow=1e-9;this.pulled=0}
+  w(r){return(r.n<this.warm||r.corr<0.05)?0:Math.max(0,r.beta)}
+  on_step(o){const mid=o.mid;if(mid===null)return[];const t=o.step;
+    const dm=this.last===null?0:mid-this.last;this.last=mid;this.s2=Math.max(0.05,0.97*this.s2+0.03*dm*dm);
+    const imb=imbalance(o);let fl=0,tot=0;for(const[,q,s]of o.trades){fl+=q*s;tot+=q}
+    this.hist.push([mid,imb,dm,fl]);
+    if(this.hist.length>this.h){const[m0,xi,xm,xf]=this.hist.shift();const y=mid-m0;this.ri.update(xi,y);this.rm.update(xm,y);this.rf.update(xf,y)}
+    const wi=this.w(this.ri),wm=this.w(this.rm),wf=this.w(this.rf);const act=(wi>0)+(wm>0)+(wf>0);
+    const pred=Math.max(-3,Math.min(3,(wi*imb+wm*dm+wf*fl)/Math.sqrt(Math.max(1,act))));
+    for(const[px,q,s]of o.fills)this.pending.push([t+this.h,px,s,q]);
+    this.tox*=this.decay;
+    while(this.pending.length&&this.pending[0][0]<=t){const[,px,s,q]=this.pending.shift();const loss=-s*(mid-px);this.tox+=Math.min(1,0.05*q)*(loss-this.tox)}
+    this.flow=0.8*this.flow+0.2*fl;this.vflow=0.8*this.vflow+0.2*tot;const fimb=this.vflow>0.5?this.flow/(this.vflow+1e-9):0;
+    const r=mid+pred-o.position*this.g*this.s2*this.tau;
+    const h=Math.max(this.minh,this.g*this.s2*this.tau/2+Math.log(1+this.g/this.k)/this.g)+Math.max(0,this.tox);
+    const out=[];const qb=!(fimb<-this.pull),qa=!(fimb>this.pull);if(!(qb&&qa))this.pulled++;
+    if(qb)out.push([BUY,Math.floor(r-h),5]);if(qa)out.push([SELL,Math.ceil(r+h),5]);
+    this.signals={imb:wi,mom:wm,flow:wf,tox:this.tox,pulling:!(qb&&qa)};return out}
+}
+const AGENTS={fixed:Fixed,microprice:Micro,as_only:AS,adaptive:Adaptive};
+
+// ---------------- market ----------------
+class Market{
+  constructor(scName,agentName,seed,ctl){
+    this.sc=scenario(scName);this.ctl=ctl||{vol:1,inf:1,spoof:this.sc.spoofer};
+    this.rng=new RNG(seed);this.book=new Book();this.F=10000;this.anchor=10000;this.t=0;
+    this.agent=new AGENTS[agentName]();this.me=agentName;
+    this.acct={};this.tape=[];this.own=[];this.live=[];this.lpIds=[];
+    this.burstLeft=0;this.burstDir=0;this.fake=null;this.cool=0;
+    this.halted=false;this.haltReason=null;this.peak=0;this.errs=0;
+    this.hist={F:[],mid:[],bid:[],ask:[],eq:[],pos:[]};this.fills=0;this.breaches=0;this.rejected=0;this.trimmed=0;this.maxdd=0;this.events=[]}
+  a(n){return this.acct[n]||(this.acct[n]=[0,0])}
+  apply(fs){for(const f of fs){const s=f.side,mk=this.a(f.maker),tk=this.a(f.taker);
+    mk[0]-=s*f.qty;mk[1]+=s*f.price*f.qty;tk[0]+=s*f.qty;tk[1]-=s*f.price*f.qty;this.tape.push([f.price,f.qty,s]);
+    if(f.maker===this.me){this.own.push([f.price,f.qty,-s]);this.fills++}
+    if(f.taker===this.me){this.own.push([f.price,f.qty,s]);this.fills++}
+    if(Math.abs(this.a(this.me)[0])>LIMITS.max_position)this.breaches++}}
+  ioc(o,s,p,q){const[id,f]=this.book.limit(o,s,p,q);this.apply(f);if(id!==null)this.book.cancel(id)}
+  ev(kind,msg){this.events.push({t:this.t,kind,msg})}
+  stressed(){const p=this.sc.regime_period;return p>0&&Math.floor(this.t/p)%2===1}
+  triggerBurst(d){this.burstLeft=this.sc.burst_len;this.burstDir=d}
+  triggerJump(d){this.F+=10*d}
+  fair(){const sc=this.sc,r=this.rng,st=this.stressed();const sig=sc.sigma*(st?2.5:1)*this.ctl.vol;let dF=sig*r.gauss();
+    const bp=sc.regime_period?(st?0.02:0):sc.burst_prob;
+    if(this.burstLeft>0){dF+=this.burstDir*sc.burst_drift;this.burstLeft--}
+    else if(bp&&r.random()<bp){this.burstLeft=sc.burst_len;this.burstDir=r.random()<0.5?1:-1;this.ev('hot',`toxic burst ${this.burstDir>0?'▲':'▼'}`)}
+    if(sc.jump_prob&&r.random()<sc.jump_prob){const d=r.random()<0.5?1:-1;dF+=sc.jump_size*d;this.ev('hot',`jump ${d>0?'+':'−'}${sc.jump_size}`)}
+    this.F+=dF}
+  informed(name,rate,edge,qty){if(rate<1&&this.rng.random()>=rate)return;const F=this.F,b=this.book,ba=b.best(SELL),bb=b.best(BUY);
+    if(ba!==null&&ba<F-edge)this.ioc(name,BUY,Math.floor(F-edge),qty);else if(bb!==null&&bb>F+edge)this.ioc(name,SELL,Math.ceil(F+edge),qty)}
+  participants(){const sc=this.sc,b=this.book,r=this.rng;
+    // LP
+    this.anchor+=sc.lp_alpha*(this.F-this.anchor);for(const id of this.lpIds)b.cancel(id);this.lpIds=[];
+    for(let k=0;k<sc.lp_levels;k++){for(const[s,p]of[[BUY,Math.floor(this.anchor-sc.lp_half-k)],[SELL,Math.ceil(this.anchor+sc.lp_half+k)]]){
+      const[id,f]=b.limit('lp',s,p,sc.lp_size);this.apply(f);if(id!==null)this.lpIds.push(id)}}
+    // noise
+    for(let i=0;i<sc.noise_trials;i++)if(r.random()<sc.noise_prob)this.apply(b.market('noise',r.random()<0.5?BUY:SELL,r.randint(1,sc.noise_max_qty)));
+    this.informed('informed',Math.min(1,sc.informed_rate*this.ctl.inf),sc.informed_edge,sc.informed_qty);
+    if(sc.regime_period&&this.stressed())this.informed('informed_hi',Math.min(1,0.5*this.ctl.inf),0.5,4);
+    if(sc.sniper)this.informed('sniper',1,sc.sniper_edge,sc.sniper_qty);
+    if(this.burstLeft>0&&r.random()<sc.burst_rate)this.apply(b.market('burst',this.burstDir>0?BUY:SELL,sc.burst_qty));
+    if(this.ctl.spoof)this.spoofer();else if(this.fake){b.cancel(this.fake[0]);this.fake=null}}
+  spoofer(){const b=this.book,F=this.F;
+    if(!this.fake){if(this.cool>0){this.cool--;return}const s=this.rng.random()<0.5?BUY:SELL;const ref=b.best(s);if(ref===null)return;
+      const[id,f]=b.limit('spoofer',s,s===BUY?ref-1:ref+1,this.sc.spoof_size);this.apply(f);if(id!==null)this.fake=[id,s];return}
+    const[id,s]=this.fake;const before=this.a('spoofer')[1];
+    if(s===BUY)this.ioc('spoofer',SELL,Math.ceil(F+0.5),this.sc.spoof_qty);else this.ioc('spoofer',BUY,Math.floor(F-0.5),this.sc.spoof_qty);
+    b.cancel(id);this.fake=null;this.cool=1}
+  observe(){const b=this.book,ac=this.a(this.me);
+    const o={step:this.t,best_bid:b.best(BUY),best_ask:b.best(SELL),mid:b.mid(),bids:b.depth(BUY,5),asks:b.depth(SELL,5),
+      trades:this.tape,fills:this.own,position:ac[0],cash:ac[1],max_position:LIMITS.max_position};this.tape=[];this.own=[];return o}
+  validate(raw,pos){if(raw==null)return[];if(!Array.isArray(raw)){this.rejected++;return[]}
+    if(raw.length>LIMITS.max_orders){this.rejected+=raw.length;return[]}
+    const ref=this.book.mid(),bids=[],asks=[];
+    for(const r of raw){const[s,p,q]=r;if(!(Number.isInteger(s)&&(s===1||s===-1)&&Number.isInteger(p)&&Number.isInteger(q))){this.rejected++;continue}
+      if(q<=0||q>LIMITS.max_order_qty||p<=0||(ref!==null&&Math.abs(p-ref)>LIMITS.band)||this.book.wouldCross(s,p)){this.rejected++;continue}
+      (s===BUY?bids:asks).push([p,q])}
+    if(bids.length&&asks.length&&Math.max(...bids.map(x=>x[0]))>=Math.min(...asks.map(x=>x[0]))){this.rejected+=bids.length+asks.length;return[]}
+    const out=[],room={1:LIMITS.max_position-pos,[-1]:LIMITS.max_position+pos};
+    for(const[s,l]of[[BUY,bids.sort((a,b)=>b[0]-a[0])],[SELL,asks.sort((a,b)=>a[0]-b[0])]])for(const[p,q]of l){
+      const al=Math.max(0,Math.min(q,room[s]));if(al<q)this.trimmed++;if(al>0){out.push([s,p,al]);room[s]-=al}}
+    return out}
+  gateway(){const b=this.book,ac=this.a(this.me);for(const id of this.live)b.cancel(id);this.live=[];
+    const eq=ac[1]+ac[0]*this.F;if(eq>this.peak)this.peak=eq;this.maxdd=Math.max(this.maxdd,this.peak-eq);
+    if(!this.halted&&this.peak-eq>LIMITS.max_dd){this.halted=true;this.haltReason='drawdown';this.ev('bad',`KILL-SWITCH: drawdown > ${LIMITS.max_dd}, unwinding in ${LIMITS.clip}-lot clips`)}
+    if(this.halted){this.tape=[];this.own=[];if(ac[0])this.apply(b.market(this.me,ac[0]>0?SELL:BUY,Math.min(LIMITS.clip,Math.abs(ac[0]))));return null}
+    const o=this.observe();let raw=null;
+    try{raw=this.agent.on_step(o);this.errs=0}catch(e){this.errs++;if(this.errs>=LIMITS.max_err){this.halted=true;this.haltReason='errors'}}
+    let bid=null,ask=null;
+    for(const[s,p,q]of this.validate(raw,ac[0])){const[id,f]=b.limit(this.me,s,p,q);this.apply(f);if(id!==null){this.live.push(id);if(s===BUY)bid=Math.max(bid??-1e9,p);else ask=Math.min(ask??1e9,p)}}
+    return[bid,ask]}
+  step(){const prevPos=this.a(this.me)[0];this.fair();this.participants();
+    const ac=this.a(this.me);const eq=ac[1]+ac[0]*this.F;
+    const q=this.gateway();const H=this.hist;
+    H.F.push(this.F);H.mid.push(this.book.mid());H.eq.push(eq);H.pos.push(ac[0]);H.bid.push(q?q[0]:null);H.ask.push(q?q[1]:null);
+    if(this.agent.signals&&this.agent.signals.pulling&&!this._pulling&&this.t-(this._lastPullLog??-1e9)>=100){this.ev('ok','adaptive pulled one side (one-sided flow detected)');this._lastPullLog=this.t}
+    this._pulling=this.agent.signals&&this.agent.signals.pulling;
+    this.t++}
+  pnl(){const ac=this.a(this.me);return ac[1]+ac[0]*this.F}
+}
+if(typeof module!=='undefined')module.exports={Market,Book,SCENARIOS,AGENTS,LIMITS,BUY,SELL};
+</script>
+
+<script>
+// ======================================================================
+// UI
+// ======================================================================
+const $=id=>document.getElementById(id);
+const NAMES=['adaptive','as_only','microprice','fixed'];
+const COL={adaptive:'#2fbf71',as_only:'#4c8bf5',microprice:'#e8a33d',fixed:'#9aa0a6'};
+const MAX_STEPS=3000, WINDOW=300;
+let markets={}, running=false, ctl={vol:1,inf:1,spoof:false}, logSeen={};
+
+function reset(){
+  const sc=$('scenario').value, seed=parseInt($('seed').value)||1;
+  ctl={vol:+$('vol').value,inf:+$('inf').value,spoof:$('spoof').checked};
+  markets={};logSeen={};
+  for(const n of NAMES)markets[n]=new Market(sc,n,seed,ctl);
+  $('log').innerHTML='';
+  log('ok',`reset: ${sc}, seed ${seed}`);
+  draw();
+}
+function log(kind,msg,t){const d=document.createElement('div');d.className=kind;d.textContent=(t!==undefined?`[${t}] `:'')+msg;
+  const L=$('log');L.prepend(d);while(L.children.length>200)L.removeChild(L.lastChild)}
+
+function setupCanvas(c){const r=window.devicePixelRatio||1;const w=c.clientWidth,h=c.height/(c._r||1);
+  if(!c._h)c._h=parseInt(c.getAttribute('height'));c.width=w*r;c.height=c._h*r;c.style.height=c._h+'px';const g=c.getContext('2d');g.setTransform(r,0,0,r,0,0);return[g,w,c._h]}
+function axes(g,w,h,lo,hi,pad){g.strokeStyle='#263040';g.lineWidth=1;g.fillStyle='#8b98a8';g.font='11px system-ui';
+  for(let i=0;i<=4;i++){const y=pad+(h-2*pad)*i/4;g.beginPath();g.moveTo(48,y);g.lineTo(w-6,y);g.stroke();
+    g.fillText((hi-(hi-lo)*i/4).toFixed(Math.abs(hi-lo)<20?1:0),2,y+4)}}
+function line(g,data,x0,w,h,lo,hi,pad,color,width,dash){g.strokeStyle=color;g.lineWidth=width||1.5;g.setLineDash(dash||[]);g.beginPath();let st=false;
+  const n=data.length;for(let i=0;i<n;i++){const v=data[i];if(v===null||v===undefined){st=false;continue}
+    const x=x0+(w-x0-6)*i/Math.max(1,WINDOW-1),y=pad+(h-2*pad)*(1-(v-lo)/((hi-lo)||1));if(!st){g.moveTo(x,y);st=true}else g.lineTo(x,y)}
+  g.stroke();g.setLineDash([])}
+function stepline(g,data,x0,w,h,lo,hi,pad,color){g.strokeStyle=color;g.lineWidth=1.2;g.beginPath();let st=false,py=0;
+  for(let i=0;i<data.length;i++){const v=data[i];if(v===null){st=false;continue}const x=x0+(w-x0-6)*i/Math.max(1,WINDOW-1),y=pad+(h-2*pad)*(1-(v-lo)/((hi-lo)||1));
+    if(!st){g.moveTo(x,y);st=true}else{g.lineTo(x,py);g.lineTo(x,y)}py=y}g.stroke()}
+
+function draw(){
+  const m=markets[$('focus').value];if(!m)return;const H=m.hist;const s=Math.max(0,H.F.length-WINDOW);
+  // price
+  {const[g,w,h]=setupCanvas($('cPrice'));g.clearRect(0,0,w,h);
+    const F=H.F.slice(s),mid=H.mid.slice(s),bid=H.bid.slice(s),ask=H.ask.slice(s);
+    const all=[...F,...mid,...bid,...ask].filter(v=>v!==null);let lo=Math.min(...all,10000),hi=Math.max(...all,10000);
+    if(all.length){lo=Math.min(...all)-2;hi=Math.max(...all)+2}
+    axes(g,w,h,lo,hi,10);stepline(g,bid,48,w,h,lo,hi,10,'#2fbf71');stepline(g,ask,48,w,h,lo,hi,10,'#f0605d');
+    line(g,mid,48,w,h,lo,hi,10,'#7aa2f7',1.2);line(g,F,48,w,h,lo,hi,10,'#f5c451',2)}
+  // pnl
+  {const[g,w,h]=setupCanvas($('cPnl'));g.clearRect(0,0,w,h);let lo=0,hi=1;
+    const ser={};for(const n of NAMES){ser[n]=markets[n].hist.eq.slice(s);for(const v of ser[n]){lo=Math.min(lo,v);hi=Math.max(hi,v)}}
+    axes(g,w,h,lo,hi,10);const y0=10+(h-20)*(1-(0-lo)/((hi-lo)||1));g.strokeStyle='#3b4757';g.setLineDash([4,4]);g.beginPath();g.moveTo(48,y0);g.lineTo(w-6,y0);g.stroke();g.setLineDash([]);
+    for(const n of NAMES)line(g,ser[n],48,w,h,lo,hi,10,COL[n],n===$('focus').value?2.6:1.4)}
+  // inventory
+  {const[g,w,h]=setupCanvas($('cInv'));g.clearRect(0,0,w,h);const lo=-45,hi=45;axes(g,w,h,lo,hi,8);
+    for(const L of[40,-40]){const y=8+(h-16)*(1-(L-lo)/(hi-lo));g.strokeStyle='#f0605d';g.setLineDash([5,4]);g.beginPath();g.moveTo(48,y);g.lineTo(w-6,y);g.stroke();g.setLineDash([])}
+    stepline(g,H.pos.slice(s),48,w,h,lo,hi,8,'#c792ea')}
+  // stats
+  const p=m.pnl();$('sStep').textContent=m.t;$('sPnl').textContent=Math.round(p).toLocaleString();$('sPnl').className='v '+(p>=0?'pos':'neg');
+  const pos=m.a(m.me)[0];$('sPos').textContent=pos;$('sDD').textContent=Math.round(m.maxdd).toLocaleString();$('sFills').textContent=m.fills;
+  $('sBr').textContent=m.breaches;$('sBr').className='v '+(m.breaches?'neg':'pos');
+  // book
+  const b=m.book,asks=b.depth(SELL,7).reverse(),bids=b.depth(BUY,7);const mx=Math.max(1,...asks.map(x=>x[1]),...bids.map(x=>x[1]));let html='';
+  const row=(s,px,q)=>{const own=b.levelOwners(s,px);const cls=own.includes(m.me)?'me':own.includes('spoofer')?'spoof':'';
+    const bar=`<span class="bar" style="width:${(q/mx*100).toFixed(0)}%;background:${s===BUY?'#2fbf71':'#f0605d'};${s===BUY?'right:0':'left:0'}"></span>`;
+    return s===SELL?`<tr class="${cls}"><td></td><td class="px">${px}</td><td class="q">${bar}${q}${cls==='me'?' ◀ me':cls==='spoof'?' ⚠ spoof':''}</td></tr>`
+                    :`<tr class="${cls}"><td class="q" style="text-align:right">${bar}${cls==='me'?'me ▶ ':cls==='spoof'?'spoof ⚠ ':''}${q}</td><td class="px">${px}</td><td></td></tr>`};
+  for(const[px,q]of asks)html+=row(SELL,px,q);
+  html+=`<tr><td colspan="3" class="px" style="color:#f5c451;padding:4px">fair ${m.F.toFixed(1)} · mid ${b.mid()??'-'}</td></tr>`;
+  for(const[px,q]of bids)html+=row(BUY,px,q);$('book').innerHTML=html;
+  // race
+  const rows=NAMES.map(n=>[n,markets[n]]).sort((a,b)=>b[1].pnl()-a[1].pnl());
+  $('race').innerHTML='<tr><td></td><td style="color:#8b98a8">PnL</td><td style="color:#8b98a8">max DD</td><td style="color:#8b98a8">pos</td></tr>'+rows.map(([n,mk],i)=>
+    `<tr><td><span style="color:${COL[n]}">●</span> ${i+1}. ${n} ${mk.halted?'<span class="badge">HALTED</span>':''}</td><td class="${mk.pnl()>=0?'pos':'neg'}">${Math.round(mk.pnl()).toLocaleString()}</td><td>${Math.round(mk.maxdd)}</td><td>${mk.a(n)[0]}</td></tr>`).join('');
+}
+
+function tick(){
+  if(running){
+    const n=+$('speed').value;
+    for(let i=0;i<n;i++){
+      if(markets.adaptive.t>=MAX_STEPS){running=false;$('play').textContent='▶ Play';log('ok','finished '+MAX_STEPS+' steps');break}
+      for(const k of NAMES)markets[k].step();
+    }
+    for(const k of NAMES){const m=markets[k];const seen=logSeen[k]||0;
+      for(const e of m.events.slice(seen)){if(e.kind==='hot'&&k!=='adaptive')continue;if(e.kind==='ok'&&k!=='adaptive')continue;
+        log(e.kind,(e.kind==='bad'?k+': ':'')+e.msg,e.t)}
+      logSeen[k]=m.events.length}
+    draw();
+  }
+  requestAnimationFrame(tick);
+}
+
+$('play').onclick=()=>{if(markets.adaptive.t>=MAX_STEPS)reset();running=!running;$('play').textContent=running?'❚❚ Pause':'▶ Play'};
+$('reset').onclick=()=>{running=false;$('play').textContent='▶ Play';reset()};
+$('scenario').onchange=()=>{$('spoof').checked=$('scenario').value==='spoofer';$('reset').onclick()};
+$('seed').onchange=()=>$('reset').onclick();
+$('focus').onchange=draw;
+$('speed').oninput=()=>$('speedv').textContent=$('speed').value;
+$('vol').oninput=()=>{ctl.vol=+$('vol').value;$('volv').textContent=(+$('vol').value).toFixed(1)};
+$('inf').oninput=()=>{ctl.inf=+$('inf').value;$('infv').textContent=(+$('inf').value).toFixed(1)};
+$('spoof').onchange=()=>{ctl.spoof=$('spoof').checked;log('hot','spoofer '+(ctl.spoof?'ON':'OFF'))};
+const all=f=>{for(const n of NAMES)f(markets[n])};
+$('burstUp').onclick=()=>{all(m=>m.triggerBurst(1));log('hot','toxic burst ▲ injected into all markets')};
+$('burstDn').onclick=()=>{all(m=>m.triggerBurst(-1));log('hot','toxic burst ▼ injected into all markets')};
+$('jumpUp').onclick=()=>{all(m=>m.triggerJump(1));log('hot','jump +10 injected into all markets')};
+$('jumpDn').onclick=()=>{all(m=>m.triggerJump(-1));log('hot','jump −10 injected into all markets')};
+window.addEventListener('resize',draw);
+$('spoof').checked=$('scenario').value==='spoofer';
+reset();requestAnimationFrame(tick);
+</script>
+</body>
+</html>

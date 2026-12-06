@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Adversarial Market-Making Agent</title>
+<style>
+  :root{--bg:#0d1117;--panel:#151b23;--line:#263040;--text:#e6edf3;--muted:#8b98a8;--good:#2fbf71;--bad:#f0605d;--warn:#f5c451;--accent:#7aa2f7;--me:#c792ea}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  a{color:var(--accent);text-decoration:none}
+  header{display:flex;justify-content:space-between;align-items:center;padding:16px 32px;border-bottom:1px solid var(--line)}
+  header b{font-weight:650}
+  header nav a{margin-left:20px;color:var(--muted)} header nav a:hover{color:var(--text)}
+  main{max-width:1120px;margin:0 auto;padding:0 32px 70px}
+  .hero{padding:64px 0 40px;display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:center}
+  .eyebrow{color:var(--good);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;font-weight:650}
+  h1{font-size:42px;line-height:1.1;margin:12px 0 16px;letter-spacing:-.5px}
+  .lead{color:var(--muted);font-size:17px;max-width:560px}
+  .cta{display:flex;gap:10px;margin-top:26px;flex-wrap:wrap}
+  .btn{display:inline-block;padding:11px 18px;border-radius:8px;border:1px solid var(--line);color:var(--text);font-weight:600}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#0d1117}
+  .btn:hover{border-color:var(--accent)}
+  .ticker{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+  .ticker .row{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  .ticker .row:last-child{border:none}
+  .ticker .k{color:var(--muted)} .ticker .v{font-weight:700}
+  h2{font-size:24px;margin:56px 0 8px;letter-spacing:-.2px}
+  .sec-lead{color:var(--muted);margin:0 0 22px;max-width:720px}
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:20px;display:block;color:var(--text);transition:border-color .15s,transform .15s}
+  a.card:hover{border-color:var(--accent);transform:translateY(-2px)}
+  .card h3{margin:10px 0 6px;font-size:17px}
+  .card p{margin:0;color:var(--muted);font-size:14px}
+  .card .ico{font-size:22px}
+  .card .go{margin-top:14px;color:var(--accent);font-size:14px;font-weight:600}
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;counter-reset:s}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;position:relative}
+  .step:before{counter-increment:s;content:counter(s);position:absolute;top:14px;right:16px;color:#3b4757;font-size:28px;font-weight:800}
+  .step h4{margin:0 0 6px;font-size:15px}
+  .step p{margin:0;color:var(--muted);font-size:13.5px}
+  .adv{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+  .tag{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .tag b{display:block;margin-bottom:4px}
+  .tag span{color:var(--muted);font-size:13px}
+  table{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-variant-numeric:tabular-nums}
+  th,td{padding:10px 14px;border-bottom:1px solid var(--line);text-align:right;font-size:14px}
+  th{color:var(--muted);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.6px}
+  th:first-child,td:first-child{text-align:left}
+  .good{color:var(--good)} .bad{color:var(--bad)} .muted{color:var(--muted)}
+  .guard{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+  .g{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--good);border-radius:10px;padding:14px 16px}
+  .g b{display:block;margin-bottom:3px}
+  .g span{color:var(--muted);font-size:14px}
+  .limits{background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--warn);border-radius:10px;padding:16px 20px;color:var(--muted)}
+  .limits li{margin:4px 0}
+  code{background:#1b2230;padding:2px 6px;border-radius:5px;font-size:13px}
+  pre{background:#0b0f14;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow:auto;font-size:13px;color:#cdd6e0}
+  footer{color:var(--muted);font-size:13px;margin-top:50px;border-top:1px solid var(--line);padding-top:18px}
+  @media(max-width:900px){.hero,.cards,.flow,.guard{grid-template-columns:1fr}.adv{grid-template-columns:repeat(2,1fr)}h1{font-size:32px}}
+</style>
+</head>
+<body>
+<header>
+  <b>Adversarial Market Making</b>
+  <nav><a href="simulator.html">Live simulator</a><a href="../results/dashboard.html">Dashboard</a><a href="../results/report.md">Report</a><a href="#run">Run it</a></nav>
+</header>
+<main>
+  <section class="hero">
+    <div>
+      <div class="eyebrow">Yubi Campus Challenge · Problem 3</div>
+      <h1>A market maker that survives the traders trying to exploit it.</h1>
+      <p class="lead">An order-book exchange, five kinds of adversarial trader, and an adaptive Avellaneda-Stoikov agent behind a
+        risk gateway that no agent can break, however buggy or malicious it is.</p>
+      <div class="cta">
+        <a class="btn primary" href="simulator.html">▶ Open live simulator</a>
+        <a class="btn" href="../results/dashboard.html">View benchmark dashboard</a>
+      </div>
+    </div>
+    <div class="ticker">
+      <div class="row"><span class="k">Benchmark runs (held-out seeds)</span><span class="v">288</span></div>
+      <div class="row"><span class="k">Inventory-limit breaches</span><span class="v good">0</span></div>
+      <div class="row"><span class="k">vs plain AS in toxic bursts</span><span class="v good">≈10× PnL</span></div>
+      <div class="row"><span class="k">Drawdown vs plain AS (toxic bursts)</span><span class="v good">−73%</span></div>
+      <div class="row"><span class="k">Kill-switch halts: adaptive / naive</span><span class="v">0 / 36</span></div>
+      <div class="row"><span class="k">Cost in calm markets</span><span class="v muted">−4% PnL</span></div>
+    </div>
+  </section>
+
+  <div class="cards">
+    <a class="card" href="simulator.html"><div class="ico">📈</div><h3>Live simulator</h3>
+      <p>Four agents in four identical markets. Turn on the spoofer, inject bursts and jumps, and watch the naive agents get halted.</p><div class="go">Open →</div></a>
+    <a class="card" href="../results/dashboard.html"><div class="ico">📊</div><h3>Benchmark dashboard</h3>
+      <p>Equity curves, risk-versus-reward scatter of every run, head-to-head win matrix, ablations and robustness.</p><div class="go">Open →</div></a>
+    <a class="card" href="#run"><div class="ico">⌨️</div><h3>Run it yourself</h3>
+      <p>Pure Python standard library. One command runs 31 tests and the full benchmark in under a minute.</p><div class="go">Commands →</div></a>
+  </div>
+
+  <h2>How one step of the market works</h2>
+  <p class="sec-lead">Agent quotes are always one step stale when other traders act on them, so adverse selection comes from the mechanics rather than being scripted.</p>
+  <div class="flow">
+    <div class="step"><h4>Fair value moves</h4><p>A hidden true price diffuses, with regime switches, toxic bursts and jumps depending on the scenario.</p></div>
+    <div class="step"><h4>The crowd trades</h4><p>Noise traders pay the spread. Informed traders, snipers and the spoofer go after stale or gullible quotes.</p></div>
+    <div class="step"><h4>Mark to truth</h4><p>Equity is valued at the true fair price, so no agent can game its own mark.</p></div>
+    <div class="step"><h4>Gateway → requote</h4><p>Old quotes are cancelled, the agent decides, and the risk gateway validates, trims or rejects before anything reaches the book.</p></div>
+  </div>
+
+  <h2>The adversaries</h2>
+  <p class="sec-lead">Each one targets a specific weakness of naive market makers.</p>
+  <div class="adv">
+    <div class="tag"><b>Informed</b><span>Knows the true price and picks off quotes on the wrong side of it.</span></div>
+    <div class="tag"><b>Sniper</b><span>Sweeps quotes left stale by a price jump.</span></div>
+    <div class="tag"><b>Toxic bursts</b><span>One-way drift plus relentless aggressive flow.</span></div>
+    <div class="tag"><b>Regime switch</b><span>Calm and storm alternate, with 2.5× volatility in the storm phase.</span></div>
+    <div class="tag"><b>Spoofer</b><span>Posts 300 fake lots, waits for depth-trusting quoters to lean toward them, trades against them, then cancels.</span></div>
+  </div>
+
+  <h2>The agent's defences</h2>
+  <p class="sec-lead">Built on Avellaneda-Stoikov quoting (inventory-skewed reservation price, volatility-scaled spread).</p>
+  <div class="cards">
+    <div class="card"><h3>Learns what to trust</h3><p>Online regressions test whether depth imbalance, momentum and trade flow actually predict price.
+      Spoofed depth doesn't, so its weight goes to zero.</p></div>
+    <div class="card"><h3>Prices adverse selection</h3><p>Every fill is marked out 5 steps later. Losing fills widen the spread, and that toxicity estimate decays so the spread can't stay stuck wide.</p></div>
+    <div class="card"><h3>Steps out of the way</h3><p>When aggressive flow is more than 60% one-sided, it pulls the quote on the side being run over.</p></div>
+  </div>
+
+  <h2>Results</h2>
+  <p class="sec-lead">Mean PnL over 12 held-out seeds (tuning used different seeds). Bold green marks the best per row. "Halted" means the kill-switch fired.</p>
+  <table>
+    <tr><th>Scenario</th><th>Fixed spread</th><th>Microprice</th><th>Plain AS</th><th>Adaptive</th></tr>
+    <tr><td>Calm</td><td class="good"><b>5,322</b></td><td>4,417</td><td>4,480</td><td>4,291</td></tr>
+    <tr><td>Informed flow</td><td class="good"><b>4,816</b></td><td>4,438</td><td>4,215</td><td>4,067</td></tr>
+    <tr><td>Toxic bursts</td><td class="bad">−1,907 · 10 halted</td><td class="bad">−2,063 · 10 halted</td><td>227</td><td class="good"><b>2,306</b></td></tr>
+    <tr><td>Jumps + sniper</td><td class="good"><b>1,789</b> <span class="muted">(±1,982)</span></td><td>1,071</td><td>953</td><td>1,437</td></tr>
+    <tr><td>Regime switch</td><td class="bad">−851 · 8 halted</td><td class="bad">−961 · 8 halted</td><td>1,628</td><td class="good"><b>2,403</b></td></tr>
+    <tr><td>Spoofer</td><td class="good"><b>4,882</b></td><td class="bad">1,000</td><td>4,377</td><td>4,211</td></tr>
+  </table>
+  <p class="sec-lead" style="margin-top:12px">The naive fixed spread earns the most when nothing goes wrong, with 3–10× adaptive's drawdown, but it blows up when the market turns toxic.
+    Adaptive gives up a few percent in calm markets in exchange for surviving every regime, with the highest Sharpe in five of the six scenarios.</p>
+
+  <h2>Risk gateway guarantees</h2>
+  <p class="sec-lead">These hold for any agent, including ones that crash or send garbage. A fuzzing test checks them with hostile agents.</p>
+  <div class="guard">
+    <div class="g"><b>|position| ≤ 40 lots, always</b><span>Checked against the worst case: the limit holds even if every resting order fills.</span></div>
+    <div class="g"><b>Only well-formed orders</b><span>Exact integers, size, count and price-band limits, post-only, no self-crossing quotes.</span></div>
+    <div class="g"><b>Drawdown kill-switch</b><span>Halt, cancel, then unwind in 5-lot clips instead of dumping the whole position.</span></div>
+    <div class="g"><b>Fault isolation</b><span>Exceptions are caught, and repeated crashes halt the agent safely while the market keeps running.</span></div>
+  </div>
+
+  <h2>Honest limitations</h2>
+  <div class="limits"><ul>
+    <li>Everything is simulated, and the parameters were tuned on 5 dev seeds of the same simulator.</li>
+    <li>In a shared-market tournament the edge compresses: adaptive had the best mean but won 3 of 6 rounds. Cancel-replace every step gives up queue priority.</li>
+    <li>No latency, fees or rebates are modelled. Marking to a true fair value is a luxury real desks don't have.</li>
+  </ul></div>
+
+  <h2 id="run">Run it</h2>
+  <pre>pip install -r requirements-dev.txt
+make run               # 31 tests + benchmark  → results/report.md, dashboard.html, equity.svg
+make tournament        # all agents in one shared market, live leaderboard
+make serve             # serve this site at http://localhost:8000
+
+# Windows PowerShell
+.\run.ps1              # tests + benchmark
+.\run.ps1 serve</pre>
+
+  <footer>Python 3.12 standard library · deterministic and reproducible · see README.md and SUBMISSION.md for details.</footer>
+</main>
+</body>
+</html>

@@ -1,0 +1,5 @@
+.git
+results_full
+results_dev
+__pycache__
+.pytest_cache
